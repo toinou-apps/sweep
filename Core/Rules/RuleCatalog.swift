@@ -243,10 +243,10 @@ public enum RuleCatalog {
             tier: .safe
         ))
         rules.append(CleaningRule(
-            id: "cleanup-tool-cache",
+            id: "cli-tool-cache",
             category: .developer,
-            title: "Cleanup tool cache",
-            detail: "Cache from a cleanup tool. Regenerated on next run.",
+            title: "Command-line tool cache",
+            detail: "Cache left by a command-line cleanup tool. Regenerated on next run.",
             paths: [home.appending(path: ".cache/cleanup-tool")],
             contentsOnly: false,
             minAgeDays: 7,
