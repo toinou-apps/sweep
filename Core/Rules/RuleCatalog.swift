@@ -452,16 +452,6 @@ public enum RuleCatalog {
             minAgeDays: 14,
             tier: .safe
         ))
-        rules.append(CleaningRule(
-            id: "cli-tool-cache",
-            category: .developer,
-            title: "Command-line tool cache",
-            detail: "Cache left by a command-line cleanup tool. Regenerated on next run.",
-            paths: [home.appending(path: ".cache/cleanup-tool")],
-            contentsOnly: false,
-            minAgeDays: 7,
-            tier: .safe
-        ))
 
         // MARK: Code editors (Cursor, VS Code) — Electron caches, never user state
 
