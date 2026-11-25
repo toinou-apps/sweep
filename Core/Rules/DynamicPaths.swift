@@ -9,7 +9,7 @@ public enum DynamicPaths {
     // MARK: - Sandboxed containers
 
     /// Apple sandboxed daemons/apps whose container caches are known to be
-    /// regenerable (known-safe list). Every other `com.apple.*` container
+    /// regenerable. Every other `com.apple.*` container
     /// is left alone: some hold state that is expensive or impossible to rebuild.
     static let appleContainerCacheAllowlist: Set<String> = [
         "com.apple.mediaanalysisd",
@@ -27,7 +27,7 @@ public enum DynamicPaths {
         "com.apple.podcasts",
     ].reduce(into: Set<String>()) { $0.insert($1.lowercased()) }
 
-    /// Apple containers whose `Data/tmp` is cleared (download leftovers).
+    /// Apple containers whose `Data/tmp` holds only download leftovers.
     static let appleContainerTmpAllowlist: Set<String> = [
         "com.apple.mediaanalysisd",
         "com.apple.configurator.xpc.InternetService",
