@@ -141,7 +141,7 @@ final class FileLivenessTests: XCTestCase {
         let handle = try FileHandle(forReadingFrom: held)
         defer { try? handle.close() }
 
-        let liveness = FileLiveness(probe: LsofProbe(timeout: 20))
+        let liveness = FileLiveness(probe: LsofProbe())
         let verdicts = await liveness.verdicts(for: [held, idle])
 
         XCTAssertTrue(verdicts[held.path]?.isInUse ?? false,
@@ -160,7 +160,7 @@ final class FileLivenessTests: XCTestCase {
         let handle = try FileHandle(forReadingFrom: inner)
         defer { try? handle.close() }
 
-        let liveness = FileLiveness(probe: LsofProbe(timeout: 20))
+        let liveness = FileLiveness(probe: LsofProbe())
         let verdicts = await liveness.verdicts(for: [directory])
         XCTAssertTrue(verdicts[directory.path]?.isInUse ?? false,
                       "got \(String(describing: verdicts[directory.path]))")
