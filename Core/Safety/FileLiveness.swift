@@ -58,13 +58,9 @@ public struct ProbeOutcome: Sendable {
 public struct LsofProbe: OpenHandleProbing {
     public static let executable = "/usr/sbin/lsof"
     public let timeout: TimeInterval
-    /// lsof takes a while on huge trees; probe in chunks so one enormous
-    /// directory cannot blow the whole budget.
-    public let batchSize: Int
 
-    public init(timeout: TimeInterval = 5, batchSize: Int = 24) {
+    public init(timeout: TimeInterval = 20) {
         self.timeout = timeout
-        self.batchSize = batchSize
     }
 
     /// An unprivileged `lsof` on macOS silently omits other users' processes
@@ -82,34 +78,19 @@ public struct LsofProbe: OpenHandleProbing {
         guard FileManager().isExecutableFile(atPath: Self.executable) else {
             return ProbeOutcome(failureReason: "lsof is not available")
         }
-        var open: [String: String] = [:]
-        var failure: String?
-
-        for chunk in chunked(directories) {
-            var arguments = ["-F", "pcn"]
-            for directory in chunk { arguments += ["+D", directory.path] }
-            let outcome = await invoke(arguments)
-            open.merge(outcome.openPaths) { current, _ in current }
-            if let reason = outcome.failureReason { failure = reason }
-        }
-        for chunk in chunked(files) {
-            let arguments = ["-F", "pcn", "--"] + chunk.map(\.path)
-            let outcome = await invoke(arguments)
-            open.merge(outcome.openPaths) { current, _ in current }
-            if let reason = outcome.failureReason { failure = reason }
-        }
-        return ProbeOutcome(openPaths: open, failureReason: failure)
-    }
-
-    private func chunked(_ urls: [URL]) -> [[URL]] {
-        guard !urls.isEmpty else { return [] }
-        return stride(from: 0, to: urls.count, by: batchSize).map {
-            Array(urls[$0 ..< min($0 + batchSize, urls.count)])
-        }
+        // One pass over every open file, matched against the paths afterwards.
+        // Asking lsof about a folder (`+D`) makes it walk the whole tree first:
+        // seconds per large cache, past the time limit on the biggest ones, and
+        // a probe that times out is a probe that did not check.
+        // -n and -P skip the host and port lookups, -w the mount warnings.
+        return await invoke(["-n", "-P", "-w", "-F", "pcn"])
     }
 
     private func invoke(_ arguments: [String]) async -> ProbeOutcome {
-        let result = await ProcessRunner.run(Self.executable, arguments, timeout: timeout)
+        // The C locale makes the output plain ASCII whatever the app inherited,
+        // with every other byte escaped; `unescape` turns the names back.
+        let result = await ProcessRunner.run(Self.executable, arguments, timeout: timeout,
+                                             environment: ["LC_ALL": "C"])
         // 124 = our own timeout; >=128 = killed by a signal. Neither is an
         // answer, and treating them as "nothing is open" is how a clean tool
         // deletes a file out from under a live process.
@@ -122,21 +103,48 @@ public struct LsofProbe: OpenHandleProbing {
         if result.status != 0, result.stdout.isEmpty, !result.stderr.isEmpty {
             return ProbeOutcome(failureReason: "lsof reported: \(result.stderr)")
         }
+        // Some process always has a file open, so an empty list is a probe that
+        // did not work, never a sign that nothing is in use.
+        guard !result.stdout.isEmpty else {
+            return ProbeOutcome(failureReason: "lsof returned nothing")
+        }
         return ProbeOutcome(openPaths: Self.parse(result.stdout))
+    }
+
+    /// lsof writes the bytes of accented and other non-ASCII names as `\xc3\xa9`.
+    /// Left as they are, those paths match nothing and an open file looks idle.
+    static func unescape(_ path: String) -> String {
+        guard path.contains("\\x") else { return path }
+        let source = Array(path.utf8)
+        var bytes: [UInt8] = []
+        var index = 0
+        while index < source.count {
+            if source[index] == UInt8(ascii: "\\"), index + 3 < source.count, source[index + 1] == UInt8(ascii: "x"),
+               let byte = UInt8(String(decoding: source[(index + 2)...(index + 3)], as: UTF8.self), radix: 16) {
+                bytes.append(byte)
+                index += 4
+            } else {
+                bytes.append(source[index])
+                index += 1
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     /// Parses `-F pcn` output: one field per line, `p<pid>` / `c<command>` /
     /// `n<path>`, with the process fields preceding the files they own.
     static func parse(_ output: String) -> [String: String] {
         var open: [String: String] = [:]
+        var seen = Set<Substring>()
         var command = ""
         for line in output.split(separator: "\n", omittingEmptySubsequences: true) {
             guard let tag = line.first else { continue }
             let value = String(line.dropFirst())
             switch tag {
             case "c": command = value
-            case "n" where value.hasPrefix("/"):
-                open[SafetyPolicy.canonical(value)] = command
+            // Shared libraries repeat once per process; canonicalize each once.
+            case "n" where value.hasPrefix("/") && seen.insert(line).inserted:
+                open[SafetyPolicy.canonical(unescape(value))] = command
             default: break
             }
         }
@@ -182,12 +190,15 @@ public struct FileLiveness: Sendable {
         let complete = await probe.processViewIsComplete()
         let outcome = await probe.openPaths(files: probedFiles, directories: directories)
 
+        let requested = Set(present.flatMap { [$0] + Self.sqliteSiblings(of: $0) }.map { SafetyPolicy.canonical($0.path) })
+        let holders = Self.holders(of: requested, in: outcome.openPaths)
+
         // A path that no longer exists gets no verdict at all: reporting it as
         // idle would read as "checked and safe" for something we never saw.
         var verdicts: [String: LivenessVerdict] = [:]
         for url in present {
             let canonical = SafetyPolicy.canonical(url.path)
-            if let command = blocker(for: url, canonical: canonical, in: outcome.openPaths) {
+            if let command = blocker(for: url, canonical: canonical, in: holders) {
                 verdicts[url.path] = .inUse(command: command)
             } else if let reason = outcome.failureReason {
                 verdicts[url.path] = .unknown(reason: reason)
@@ -205,9 +216,24 @@ public struct FileLiveness: Sendable {
         for sibling in Self.sqliteSiblings(of: url) {
             if let command = open[SafetyPolicy.canonical(sibling.path)] { return command }
         }
-        let prefix = canonical + "/"
-        for (path, command) in open where path.hasPrefix(prefix) { return command }
         return nil
+    }
+
+    /// Which requested paths are open, or have something open beneath them.
+    /// Walks up from each open path, so the cost does not multiply with the
+    /// number of items being cleaned.
+    static func holders(of requested: Set<String>, in open: [String: String]) -> [String: String] {
+        var holders: [String: String] = [:]
+        for (path, command) in open {
+            var current = Substring(path)
+            while !current.isEmpty {
+                let node = String(current)
+                if requested.contains(node) { holders[node] = command }
+                guard let slash = current.lastIndex(of: "/") else { break }
+                current = current[..<slash]
+            }
+        }
+        return holders
     }
 
     static func sqliteSiblings(of url: URL) -> [URL] {

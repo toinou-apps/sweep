@@ -28,8 +28,24 @@ enum GitHubTokenStore {
         return token
     }
 
-    /// True if a non-empty token is stored (used to gate the auto-check).
-    static var hasToken: Bool { load() != nil }
+    /// Reads the token off the main thread. macOS may first ask the user to
+    /// allow the access, and the read blocks until they answer.
+    static func loadInBackground() async -> String? {
+        await Task.detached { load() }.value
+    }
+
+    /// True if a token is stored (used to gate the auto-check). Looks the item
+    /// up without reading the secret, so it never prompts or blocks.
+    static var hasToken: Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
 
     /// Saves (or replaces) the token. An empty/whitespace value deletes it.
     @discardableResult

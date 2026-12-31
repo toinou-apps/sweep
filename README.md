@@ -54,7 +54,9 @@ DMG.
   pre-selected only when it is named for the app's exact bundle id or runs from
   inside its bundle, and nothing is pre-selected while another copy of the app is
   still installed.
-- **Whitelist** anything else in Settings; iCloud placeholders are never touched.
+- **Caches a running service depends on are left alone** — a folder holding a live
+  socket, what Siri and Visual Intelligence have compiled, IDE Local History.
+- **Whitelist** anything else in Settings (the folders around it are kept too); iCloud placeholders are never touched.
 - The privileged helper accepts only an allow-listed set of system-junk paths —
   it can't be used as a generic delete-as-root service.
 

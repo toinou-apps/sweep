@@ -150,7 +150,7 @@ final class FileLivenessTests: XCTestCase {
                        "an unopened file must not be reported in use")
     }
 
-    /// Directories are probed recursively (`+D`), which is what lets a cache
+    /// A handle on anything inside a folder counts, which is what lets a cache
     /// folder be refused because of one file open inside it.
     func testRealLsofProbeSeesAHandleInsideADirectory() async throws {
         try XCTSkipUnless(fm.isExecutableFile(atPath: LsofProbe.executable), "lsof unavailable")

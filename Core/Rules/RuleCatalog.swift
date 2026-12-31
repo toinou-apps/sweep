@@ -4,11 +4,28 @@ import Foundation
 /// Home is injectable so tests can point the whole engine at a fixture tree.
 public enum RuleCatalog {
 
+    /// Builds the rules off the caller's actor. Discovering what is installed
+    /// reads hundreds of folders, long enough to freeze a window if it runs on
+    /// the main thread.
+    public static func load() async -> [CleaningRule] {
+        await Task.detached(priority: .userInitiated) { rules() }.value
+    }
+
+    /// As `load()`, for `autoTrimRules`.
+    public static func loadAutoTrim(minAgeDays: Int, priority: TaskPriority = .userInitiated) async -> [CleaningRule] {
+        await Task.detached(priority: priority) { autoTrimRules(minAgeDays: minAgeDays) }.value
+    }
+
     public static func rules(
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         includeSystemDomain: Bool = true
     ) -> [CleaningRule] {
         let lib = home.appending(path: "Library")
+        // The per-user temp and cache folders belong to the real account. A
+        // catalog built for any other home (a test fixture) leaves them out.
+        let isRealHome = home.standardizedFileURL.path
+            == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let userCacheDir = isRealHome ? darwinUserDirectory(kind: "C") : nil
         var rules: [CleaningRule] = []
 
         // MARK: System junk (user domain)
@@ -71,7 +88,7 @@ public enum RuleCatalog {
             minAgeDays: 0,
             tier: .safe
         ))
-        if let userCacheDir = darwinUserDirectory(kind: "C") {
+        if let userCacheDir {
             rules.append(CleaningRule(
                 id: "quicklook-thumbnails",
                 category: .systemJunk,
@@ -166,7 +183,7 @@ public enum RuleCatalog {
             minAgeDays: 7,
             tier: .review
         ))
-        if let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"], !tmpDir.isEmpty {
+        if isRealHome, let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"], !tmpDir.isEmpty {
             rules.append(CleaningRule(
                 id: "user-temp",
                 category: .systemJunk,
@@ -338,10 +355,15 @@ public enum RuleCatalog {
             id: "python-caches",
             category: .developer,
             title: "Python caches",
-            detail: "pip wheel caches.",
+            detail: "pip and PDM download caches.",
             paths: [
                 lib.appending(path: "Caches/pip"),
                 home.appending(path: ".cache/pip"),
+                // Not `packages` or `plugins`: projects run from those.
+                lib.appending(path: "Caches/pdm/http"),
+                lib.appending(path: "Caches/pdm/wheels"),
+                lib.appending(path: "Caches/pdm/metadata"),
+                lib.appending(path: "Caches/pdm/hashes"),
             ],
             contentsOnly: false,
             minAgeDays: 14,
@@ -450,6 +472,31 @@ public enum RuleCatalog {
             detail: "Cached bottle downloads. Homebrew re-fetches on demand.",
             paths: [lib.appending(path: "Caches/Homebrew")],
             minAgeDays: 14,
+            tier: .safe
+        ))
+
+        rules.append(CleaningRule(
+            id: "nuget-http-cache",
+            category: .developer,
+            title: "NuGet downloads",
+            detail: "Copies of downloaded .NET packages. The restored packages themselves are kept. Skipped while dotnet runs.",
+            paths: [home.appending(path: ".local/share/NuGet/http-cache"), home.appending(path: ".local/share/NuGet/v3-cache")],
+            contentsOnly: false,
+            minAgeDays: 14,
+            skipWhileRunning: ["dotnet", "msbuild", "mono"],
+            tier: .safe
+        ))
+        rules.append(CleaningRule(
+            id: "arduino-staging",
+            category: .developer,
+            title: "Arduino download archives",
+            detail: "Board and library archives left over after installing. Installed boards and your sketches are kept.",
+            paths: [
+                lib.appending(path: "Arduino15/staging/packages"),
+                lib.appending(path: "Arduino15/staging/libraries"),
+            ],
+            minAgeDays: 7,
+            skipWhileRunning: ["arduino ide", "arduino", "arduino-cli"],
             tier: .safe
         ))
 
@@ -599,6 +646,9 @@ public enum RuleCatalog {
                 + DynamicPaths.obsoleteExtensionDirs(extensionsRoot: home.appending(path: ".cursor/extensions")),
             contentsOnly: false,
             minAgeDays: 0,
+            // An open editor may still have the replaced version loaded.
+            skipWhileRunning: ["code", "code helper", "code - insiders", "code - insiders helper",
+                               "cursor", "cursor helper"],
             tier: .safe
         ))
         rules.append(CleaningRule(
@@ -664,7 +714,7 @@ public enum RuleCatalog {
             minAgeDays: 14,
             tier: .safe
         ))
-        if let userCacheDir = darwinUserDirectory(kind: "C") {
+        if let userCacheDir {
             let darwinCache = URL(fileURLWithPath: userCacheDir)
             rules.append(CleaningRule(
                 id: "darwin-user-caches",
@@ -866,6 +916,7 @@ public enum RuleCatalog {
                     minAgeDays: max(rule.minAgeDays, minAgeDays),
                     minItemBytes: rule.minItemBytes,
                     skipRunningApps: true,
+                    skipWhileRunning: rule.skipWhileRunning,
                     tier: rule.tier,
                     domain: rule.domain,
                     requiresFullDiskAccess: rule.requiresFullDiskAccess,

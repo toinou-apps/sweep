@@ -70,6 +70,7 @@ public enum LargeFileScanner {
             .contentModificationDateKey, .creationDateKey, .contentAccessDateKey, .isPackageKey,
         ]
         var emitted = 0
+        let keySet = Set(keys)
         let libraryPath = policy.home.appending(path: "Library").path
 
         for root in roots {
@@ -96,19 +97,17 @@ public enum LargeFileScanner {
                     enumerator.skipDescendants()
                     continue
                 }
-                if policy.isProtected(url) {
-                    enumerator.skipDescendants()
+                guard let values = try? url.resourceValues(forKeys: keySet) else { continue }
+                // The policy check is the costly step of this walk, so it runs
+                // on folders (to prune them) and on files big enough to list,
+                // not on every small file.
+                guard values.isRegularFile == true else {
+                    // Skip the Library subtree: rule-based cleaning owns it.
+                    if url.path == libraryPath || policy.isProtected(url) { enumerator.skipDescendants() }
                     continue
                 }
-                // Skip the Library subtree: rule-based cleaning owns it.
-                if url.path == libraryPath {
-                    enumerator.skipDescendants()
-                    continue
-                }
-                guard let values = try? url.resourceValues(forKeys: Set(keys)),
-                      values.isRegularFile == true else { continue }
                 let size = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
-                guard size >= minSize else { continue }
+                guard size >= minSize, !policy.isProtected(url) else { continue }
                 emitted += 1
                 emit(LargeFile(
                     url: url,
@@ -145,7 +144,14 @@ public enum ProjectArtifactScanner {
         // Phase 1 (cheap, sequential): walk the dev folders and collect the
         // artifact directories. Phase 2 (the expensive part — sizing tens of
         // thousands of files per node_modules) runs concurrently per artifact.
-        let candidates = artifactCandidates(devFolders: devFolders, policy: policy)
+        let inUse = LaunchItemAudit.referencedPaths(home: policy.home)
+        let candidates = artifactCandidates(devFolders: devFolders, policy: policy).filter { url in
+            guard !holdsProjectManifest(url) else { return false }
+            // A launch agent that runs from here (a script in a project's venv)
+            // would fail at its next start.
+            let prefix = SafetyPolicy.canonical(url.path) + "/"
+            return !inUse.contains { $0.hasPrefix(prefix) }
+        }
         guard !candidates.isEmpty, !Task.isCancelled else { return [] }
 
         let results = ConcurrentResults<ScanItem>()
@@ -179,6 +185,14 @@ public enum ProjectArtifactScanner {
             ))
         }
         return results.items.sorted { $0.size > $1.size }
+    }
+
+    /// A project someone happened to name `build` or `target`: these files are
+    /// written by hand at a project's root, not generated into an output folder.
+    /// `package.json` is absent on purpose, since bundlers do emit it to `dist`.
+    static func holdsProjectManifest(_ url: URL) -> Bool {
+        ["Cargo.toml", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Package.swift", "pyproject.toml"]
+            .contains { FileManager().fileExists(atPath: url.appending(path: $0).path) }
     }
 
     /// Artifact directories under the dev folders (max depth 5, hidden

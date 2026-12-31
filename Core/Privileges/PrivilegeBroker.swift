@@ -174,10 +174,7 @@ public final class PrivilegeBroker {
             return output
         }
         let cmd = task.commandLine
-        var command = ([cmd.path] + cmd.args).map { Self.shellQuote($0) }.joined(separator: " ")
-        if task == .flushDNS {
-            command += " && /usr/bin/killall -HUP mDNSResponder"
-        }
+        let command = task == .flushDNS ? Self.dnsFlushCommand : Self.shellCommand(cmd.path, cmd.args)
         return try await Self.runAsAdmin(
             command: command,
             explanation: "Sweep needs administrator access to run this maintenance task."
@@ -247,6 +244,18 @@ public final class PrivilegeBroker {
             throw BrokerError.helperFailed(result.stderr.isEmpty ? result.stdout : result.stderr)
         }
         return result.stdout
+    }
+
+    nonisolated static func shellCommand(_ path: String, _ args: [String]) -> String {
+        ([path] + args).map { shellQuote($0) }.joined(separator: " ")
+    }
+
+    /// Fails only when the flush itself fails, like the helper's version.
+    nonisolated static var dnsFlushCommand: String {
+        let flush = MaintenanceTask.flushDNS.commandLine
+        let signals = DNSFlush.resolverCommands.map { shellCommand($0.path, $0.args) + " >/dev/null 2>&1" }
+        return shellCommand(flush.path, flush.args)
+            + " && { " + (signals + ["/bin/echo " + shellQuote(DNSFlush.refusedNote)]).joined(separator: " || ") + "; }"
     }
 
     nonisolated static func shellQuote(_ value: String) -> String {

@@ -116,7 +116,7 @@ final class UpdateChecker {
     /// Queries the latest release and compares versions. `manual` surfaces errors
     /// (e.g. missing token) in the UI; the automatic launch check stays quiet.
     func check(manual: Bool) async {
-        guard let token = GitHubTokenStore.load() else {
+        guard let token = await GitHubTokenStore.loadInBackground() else {
             if manual { state = .failed(UpdaterError.noToken.localizedDescription) }
             return
         }
@@ -146,7 +146,7 @@ final class UpdateChecker {
     func installUpdate() async {
         guard case .available(let release) = state,
               let asset = release.zipAsset,
-              let token = GitHubTokenStore.load() else { return }
+              let token = await GitHubTokenStore.loadInBackground() else { return }
         do {
             guard let expected = release.expectedSHA256 else {
                 throw UpdateInstaller.InstallError.missingChecksum

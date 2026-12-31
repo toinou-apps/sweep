@@ -44,12 +44,12 @@ final class DevCleanerModel {
         let running = RunningApps.snapshot()
         let engine = ScanEngine(policy: model.policy, whitelist: model.settings.whitelist,
                                 runningBundleIDs: running.bundleIDs, runningAppNames: running.names)
-        let devRules = RuleCatalog.rules().filter { $0.category == .developer }
         let devFolders = model.settings.devFolders.map { URL(fileURLWithPath: $0) }
         let minAge = artifactMinAgeDays
         let policy = model.policy
 
         Task {
+            let devRules = await RuleCatalog.load().filter { $0.category == .developer }
             let report = await engine.scanReport(rules: devRules)
             var seen = Set<String>()
             self.items = ScanItem.collapsingNested(report.items.filter { seen.insert($0.url.path).inserted })

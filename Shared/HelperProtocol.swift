@@ -23,7 +23,7 @@ public protocol SweepHelperProtocol {
 public enum SweepHelperConstants {
     public static let machServiceName = "com.debroye.sweep.helper"
     public static let daemonPlistName = "com.debroye.sweep.helper.plist"
-    public static let version = "1.0.0"
+    public static let version = "1.1.0"
     /// Developer ID team the helper accepts clients from (pinned in its
     /// code requirement in Helper/main.swift).
     public static let teamIdentifier = "FC27NYGHX4"
@@ -39,7 +39,7 @@ public enum MaintenanceTask: String, CaseIterable, Sendable {
     public var commandLine: (path: String, args: [String]) {
         switch self {
         case .flushDNS:
-            // dscacheutil first; mDNSResponder HUP is chained by the helper.
+            // First step only; see `DNSFlush` for the resolver restart.
             return ("/usr/bin/dscacheutil", ["-flushcache"])
         case .rebuildSpotlight:
             return ("/usr/bin/mdutil", ["-E", "/"])
@@ -47,6 +47,21 @@ public enum MaintenanceTask: String, CaseIterable, Sendable {
             return ("/usr/bin/tmutil", ["thinlocalsnapshots", "/", "9999999999999", "4"])
         }
     }
+}
+
+/// The second half of a DNS flush: telling mDNSResponder to drop its cache.
+///
+/// macOS 27 can refuse that signal, even to root. The directory-service cache
+/// is flushed by then, so a refusal is reported as a note and not a failure.
+public enum DNSFlush {
+    /// Tried in order until one succeeds. The second runs as the account that
+    /// owns the resolver, which may signal its own process.
+    public static let resolverCommands: [(path: String, args: [String])] = [
+        ("/usr/bin/killall", ["-HUP", "mDNSResponder"]),
+        ("/usr/bin/sudo", ["-n", "-u", "_mdnsresponder", "/usr/bin/killall", "-u", "_mdnsresponder", "-HUP", "mDNSResponder"]),
+    ]
+
+    public static let refusedNote = "DNS cache flushed, but this version of macOS did not let Sweep restart the resolver. If a site still won't load, turn Wi-Fi off and on."
 }
 
 /// Shared validation for privileged deletions, used by the helper (authoritative)

@@ -131,6 +131,24 @@ public enum LaunchItemAudit {
         return !AppResidueScanner.isInstalledElsewhere(lowered, home: home, candidate: nil, index: index)
     }
 
+    /// Every absolute path the user's launch agents mention: their program,
+    /// arguments and working directory, canonicalized.
+    static func referencedPaths(home: URL) -> Set<String> {
+        var paths = Set<String>()
+        for url in plists(in: Roots(home: home).userAgents) {
+            guard let data = try? Data(contentsOf: url),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
+                  let dictionary = plist as? [String: Any] else { continue }
+            var values = dictionary["ProgramArguments"] as? [String] ?? []
+            values += ["Program", "WorkingDirectory"].compactMap { dictionary[$0] as? String }
+            for value in values {
+                let path = value.hasPrefix("~/") ? home.path + value.dropFirst() : value
+                if path.hasPrefix("/") { paths.insert(SafetyPolicy.canonical(path)) }
+            }
+        }
+        return paths
+    }
+
     static func plists(in root: URL) -> [URL] {
         files(in: root).filter { $0.pathExtension == "plist" }
     }

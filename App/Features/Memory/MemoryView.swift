@@ -17,6 +17,11 @@ final class MemoryModel {
     /// don't spawn a subprocess every few seconds for the app's whole lifetime.
     var wantsProcessDetail = false
 
+    /// Set while the menu bar panel is showing; opening it samples at once.
+    var menuIsOpen = false {
+        didSet { if menuIsOpen, !oldValue { sampleNow() } }
+    }
+
     private var samplerTask: Task<Void, Never>?
 
     func startSampling() {
@@ -25,11 +30,13 @@ final class MemoryModel {
             var tick = 0
             while !Task.isCancelled {
                 guard let self else { return }
-                if let snapshot = MemoryStats.sample() {
-                    self.current = snapshot
-                    self.samples.append(snapshot)
-                    if self.samples.count > 90 { self.samples.removeFirst(self.samples.count - 90) }
+                // Sweep mostly lives in the menu bar with nothing on screen, and
+                // sampling then only wakes the CPU for a number nobody sees.
+                guard self.isOnScreen else {
+                    try? await Task.sleep(for: .seconds(5), tolerance: .seconds(3))
+                    continue
                 }
+                self.sampleNow()
                 if self.wantsProcessDetail, tick % 3 == 0 {
                     self.topProcesses = await ProcessStats.topByMemory(limit: 8)
                 }
@@ -37,6 +44,17 @@ final class MemoryModel {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+    }
+
+    private var isOnScreen: Bool {
+        menuIsOpen || NSApp.windows.contains { $0.canBecomeMain && $0.occlusionState.contains(.visible) }
+    }
+
+    private func sampleNow() {
+        guard let snapshot = MemoryStats.sample() else { return }
+        current = snapshot
+        samples.append(snapshot)
+        if samples.count > 90 { samples.removeFirst(samples.count - 90) }
     }
 
     func stopSampling() {

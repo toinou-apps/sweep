@@ -66,8 +66,8 @@ final class AutoTrimScheduler {
         let running = RunningApps.snapshot()
         let engine = ScanEngine(policy: model.policy, whitelist: model.settings.whitelist,
                                 runningBundleIDs: running.bundleIDs, runningAppNames: running.names)
-        let rules = RuleCatalog.autoTrimRules(minAgeDays: model.settings.autoTrimMinAgeDays)
-        let report = await engine.scanReport(rules: rules)
+        let rules = await RuleCatalog.loadAutoTrim(minAgeDays: model.settings.autoTrimMinAgeDays, priority: .utility)
+        let report = await engine.scanReport(rules: rules, priority: .utility)
         model.settings.lastAutoTrim = Date()
 
         guard !report.items.isEmpty else { return }
