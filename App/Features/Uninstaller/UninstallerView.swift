@@ -435,7 +435,7 @@ struct UninstallerView: View {
                 List {
                     ForEach(uninstaller.leftovers) { item in
                         HStack(spacing: 8) {
-                            Toggle("", isOn: Binding(
+                            Toggle(item.displayName, isOn: Binding(
                                 get: { uninstaller.leftoverSelection.contains(item.id) },
                                 set: { on in
                                     if on { uninstaller.leftoverSelection.insert(item.id) }
@@ -642,7 +642,7 @@ private struct OrphanGroupRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Toggle("", isOn: Binding(
+                Toggle(items.first?.group?.capitalized ?? groupID, isOn: Binding(
                     get: { allSelected },
                     set: { on in
                         for item in items {
@@ -676,7 +676,7 @@ private struct OrphanItemRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Toggle("", isOn: Binding(
+            Toggle(item.displayName, isOn: Binding(
                 get: { uninstaller.orphanSelection.contains(item.id) },
                 set: { on in
                     if on { uninstaller.orphanSelection.insert(item.id) }

@@ -215,7 +215,7 @@ private struct ItemRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Toggle("", isOn: Binding(
+            Toggle(item.displayName, isOn: Binding(
                 get: { clean.selection.contains(item.id) },
                 set: { _ in clean.toggle(item) }
             ))
@@ -272,7 +272,7 @@ private struct LeftoverGroupRow: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Toggle("", isOn: Binding(
+                Toggle(group.title, isOn: Binding(
                     get: { clean.groupSelectionState(group) == true },
                     set: { clean.setGroup(group, selected: $0) }
                 ))

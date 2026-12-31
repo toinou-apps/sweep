@@ -23,6 +23,7 @@ struct SweepApp: App {
                 .preferredColorScheme(model.settings.appearance.colorScheme)
         } label: {
             Image(systemName: "sparkles")
+                .accessibilityLabel("Sweep")
         }
         .menuBarExtraStyle(.window)
     }

@@ -379,9 +379,10 @@ struct DevCleanerView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.coral)
                             .frame(width: 18)
+                            .accessibilityLabel("Protected")
                             .help(wt.state == .dirty ? "Has uncommitted changes — protected" : "Couldn't verify — protected")
                     } else {
-                        Toggle("", isOn: Binding(
+                        Toggle(wt.name, isOn: Binding(
                             get: { dev.selection.contains(wt.scanItem.id) },
                             set: { on in
                                 if on { dev.selection.insert(wt.scanItem.id) }
@@ -436,7 +437,7 @@ struct DevCleanerView: View {
                 .padding(.top, 4)
             ForEach(dev.simulators.runtimes) { runtime in
                 HStack(spacing: 10) {
-                    Toggle("", isOn: Binding(
+                    Toggle(runtime.displayName, isOn: Binding(
                         get: { dev.simulatorSelection.contains(runtime.id) },
                         set: { _ in dev.toggleSimulator(runtime.id) }
                     ))
@@ -473,7 +474,7 @@ struct DevCleanerView: View {
                     .padding(.top, 6)
                 ForEach(devices) { device in
                     HStack(spacing: 10) {
-                        Toggle("", isOn: Binding(
+                        Toggle(device.name, isOn: Binding(
                             get: { dev.simulatorSelection.contains(device.id) },
                             set: { _ in dev.toggleSimulator(device.id) }
                         ))
@@ -676,7 +677,7 @@ private struct DevItemRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Toggle("", isOn: Binding(
+            Toggle(item.displayName, isOn: Binding(
                 get: { dev.selection.contains(item.id) },
                 set: { on in
                     if on { dev.selection.insert(item.id) } else { dev.selection.remove(item.id) }

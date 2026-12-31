@@ -16,11 +16,13 @@ DMG.
 | **Memory** | Pressure graph, memory breakdown, top consumers, **Flush RAM** (system `purge`) |
 | **Apps** | Full uninstaller: the bundle plus caches, preferences, containers, launch agents… with **Strict / Enhanced / Deep** match depth (Deep also finds team-ID app groups and heuristic matches, flagged for review), a **Leftovers** scanner for apps you deleted long ago, and a Finder **“Uninstall with Sweep”** right-click service |
 | **Large Files** | Files ≥100 MB in your home folder, oldest-first review, explicit selection only |
+| **Duplicates** | Files with identical contents, compared byte for byte (SHA-256). Always keeps one copy, never selects for you, and knows when Finder copies share storage, so the savings shown are real. Copies in Documents and Desktop count but are never offered |
+| **What's Growing** | Measures folder sizes once a day and shows what grew over the last day, week or month. Stays on your Mac |
 | **AI Models** | Inventories local LLM/ML models from **Ollama, LM Studio and Hugging Face**, plus weights bundled by other apps (Whisper/TTS/LLM files in their Application Support folders, PyTorch/Whisper caches), with size & last-used; remove selectively. Ollama via its safe `ollama rm`, the rest Trash-first. Never auto-selected |
 | **Dev Cleaner** | **Simulator runtimes & devices** (size, last boot, "select suggested" for unusable/old runtimes and stale devices; removed through `simctl`, never raw `rm`), Xcode derived data & device support (keeps the two newest per platform), npm/yarn/pnpm/bun, pip/uv, cargo, gradle, brew, **Cursor/VS Code/Electron caches**, **Claude Desktop VM bundles**, **Android emulators & SDK**, Docker prune and deep prune (with `docker system df`), stale Claude Code / Cursor Agent versions, obsolete editor extensions, npx/Vite/Poetry/rustup/buildx-style tool caches, stale `node_modules`/`target`/`.build`, and an **AI-agent worktree cleaner** that runs `git status` on each worktree — dirty ones are locked, orphaned ones are reclaimable |
 | **Optimize** | Flush DNS (asks first when a VPN is connected), rebuild Spotlight, thin Time Machine snapshots, restart Finder/Dock |
 | **History** | Every clean logged; one-click **Undo** restores from Trash |
-| **Auto-Trim** | Background menu-bar agent trims Safe-tier junk untouched for 30+ days, Trash-first, with a notification and undo. Configurable interval and low-disk threshold, plus a **Run now** button in Settings |
+| **Auto-Trim** | Background menu-bar agent trims Safe-tier junk untouched for 30+ days, Trash-first, with a notification and undo. Waits while you are on battery, in Low Power Mode or running hot. Configurable interval and low-disk threshold, plus a **Run now** button in Settings |
 
 **Appearance:** Settings offers **System / Light / Dark** — System follows your Mac.
 

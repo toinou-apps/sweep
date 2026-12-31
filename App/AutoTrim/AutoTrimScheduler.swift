@@ -23,8 +23,10 @@ final class AutoTrimScheduler {
             // First check shortly after launch, then hourly.
             try? await Task.sleep(for: .seconds(90))
             while !Task.isCancelled {
-                await self?.tickIfDue()
-                try? await Task.sleep(for: .seconds(3600))
+                let waiting = await self?.tickIfDue() ?? false
+                await self?.recordStorageIfDue()
+                // Work that is only waiting for power gets another look sooner.
+                try? await Task.sleep(for: .seconds(waiting ? 900 : 3600))
             }
         }
     }
@@ -34,12 +36,15 @@ final class AutoTrimScheduler {
         loop = nil
     }
 
-    private func tickIfDue() async {
-        guard let model, model.settings.autoTrimEnabled, !running else { return }
+    /// Returns true when a trim is due but waiting for better conditions.
+    private func tickIfDue() async -> Bool {
+        guard let model else { return false }
+        model.autoTrimWaitReason = nil
+        guard model.settings.autoTrimEnabled, !running else { return false }
         // Never trim before the user has been through onboarding.
-        guard model.settings.hasCompletedOnboarding else { return }
+        guard model.settings.hasCompletedOnboarding else { return false }
         // Never race a user-driven scan or clean.
-        guard model.smartClean.phase == .idle || model.smartClean.phase == .results else { return }
+        guard model.smartClean.phase == .idle || model.smartClean.phase == .results else { return false }
 
         model.refreshDisk()
         let interval = TimeInterval(model.settings.autoTrimIntervalHours) * 3600
@@ -47,20 +52,39 @@ final class AutoTrimScheduler {
         // happens one full interval after setup, not immediately.
         if model.settings.lastAutoTrim == nil {
             model.settings.lastAutoTrim = Date()
-            return
+            return false
         }
-        let last = model.settings.lastAutoTrim ?? .distantPast
-        let intervalDue = Date().timeIntervalSince(last) >= interval
-        // Low-disk trigger re-arms at most every 6 hours so it can't loop.
-        let lowDiskDue = model.lowDiskSpace && Date().timeIntervalSince(last) >= 6 * 3600
+        switch BackgroundSchedule.decide(
+            last: model.settings.lastAutoTrim ?? .distantPast, interval: interval, lowDisk: model.lowDiskSpace,
+            conditions: .current(), respectConditions: model.settings.waitForGoodConditions
+        ) {
+        case .notDue:
+            return false
+        case .wait(let reason):
+            model.autoTrimWaitReason = reason
+            return true
+        case .run(let reason):
+            await run(reason: reason)
+            return false
+        }
+    }
 
-        guard intervalDue || lowDiskDue else { return }
-        await run(reason: intervalDue ? "scheduled" : "low disk space")
+    /// One storage snapshot a day, for the What's Growing screen.
+    private func recordStorageIfDue() async {
+        guard let model, model.settings.storageHistoryEnabled, model.settings.hasCompletedOnboarding else { return }
+        await model.storage.load()
+        let decision = BackgroundSchedule.decide(
+            last: model.storage.snapshots.last?.date ?? .distantPast, interval: 20 * 3600,
+            conditions: .current(), respectConditions: model.settings.waitForGoodConditions
+        )
+        guard case .run = decision else { return }
+        await model.storage.measure(model: model, priority: .utility)
     }
 
     func run(reason: String) async {
         guard let model, !running else { return }
         running = true
+        model.autoTrimWaitReason = nil
         defer { running = false }
 
         let running = RunningApps.snapshot()

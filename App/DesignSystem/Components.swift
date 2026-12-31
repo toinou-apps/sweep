@@ -36,6 +36,7 @@ struct StatTile: View {
                 Image(systemName: symbol)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(tint)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -51,6 +52,7 @@ struct StatTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sweepCard()
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -70,6 +72,8 @@ struct SafetyBadge: View {
         .padding(.vertical, 2.5)
         .background(color.opacity(0.16), in: Capsule())
         .foregroundStyle(color)
+        .accessibilityElement()
+        .accessibilityLabel("Safety: \(tier.label)")
     }
 
     private var color: Color {
@@ -113,6 +117,7 @@ struct SectionHeader: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(.system(size: 24, weight: .bold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
             if let subtitle {
                 Text(subtitle)
                     .font(.system(size: 13))
@@ -151,6 +156,7 @@ struct SweepEmptyState: View {
             Image(systemName: symbol)
                 .font(.system(size: 42, weight: .light))
                 .foregroundStyle(Theme.accentGradient)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
             Text(message)

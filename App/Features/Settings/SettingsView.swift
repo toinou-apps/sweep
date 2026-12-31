@@ -6,9 +6,7 @@ import SweepCore
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var tokenInput = ""
-    @State private var hasToken = GitHubTokenStore.hasToken
-    @State private var tokenMessage: String?
+    @State private var hasSavedToken = SavedGitHubToken.exists
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -76,6 +74,13 @@ struct SettingsView: View {
                             Text("25 GB").tag(25)
                             Text("50 GB").tag(50)
                         }
+                        Toggle("Wait while on battery, in Low Power Mode, or running hot", isOn: $settings.waitForGoodConditions)
+                            .help("Low disk space still runs on battery, and so does a trim that is several runs late.")
+                        if let reason = model.autoTrimWaitReason {
+                            Label("Waiting: \(reason)", systemImage: "pause.circle")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.amber)
+                        }
                         if let last = settings.lastAutoTrim {
                             Text("Last auto-trim: \(last.sweepRelative)")
                                 .font(.system(size: 11))
@@ -109,6 +114,18 @@ struct SettingsView: View {
                     }
                 }
 
+                // MARK: Storage history
+                settingsCard("What's Growing", symbol: "chart.line.uptrend.xyaxis") {
+                    Toggle(isOn: $settings.storageHistoryEnabled) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Measure folder sizes once a day")
+                            Text("Keeps 90 days of sizes on this Mac only. File contents are never read.")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
                 // MARK: Whitelist
                 settingsCard("Never touch these", symbol: "shield.lefthalf.filled") {
                     Text("Documents, Desktop, Photos, Mail, iCloud and cloud-drive folders are always protected. Add anything else Sweep should ignore:")
@@ -131,6 +148,7 @@ struct SettingsView: View {
                                     .foregroundStyle(.tertiary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(path)")
                         }
                     }
                     Button {
@@ -163,6 +181,7 @@ struct SettingsView: View {
                                     .foregroundStyle(.tertiary)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Remove \(path)")
                         }
                     }
                     Button {
@@ -249,7 +268,7 @@ struct SettingsView: View {
         .onAppear {
             model.checkFullDiskAccess()
             model.broker.refreshHelperState()
-            hasToken = GitHubTokenStore.hasToken
+            hasSavedToken = SavedGitHubToken.exists
         }
     }
 
@@ -259,40 +278,17 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 
-    /// Token entry (or "saved" state) — updates pull from the private repo, so a
-    /// GitHub token with read access is required.
+    /// Earlier versions needed a token. Offer to remove one that is still saved.
     @ViewBuilder private var tokenSection: some View {
-        if hasToken {
+        if hasSavedToken {
             HStack {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.mint)
-                Text("GitHub access token saved")
-                    .font(.system(size: 11.5))
-                Spacer()
-                Button("Remove") { removeToken() }
-                    .buttonStyle(SecondaryButtonStyle())
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Updates come from the private sweep repo. Paste a GitHub token with read access (a fine-grained token with Contents: Read-only), or import your gh CLI login.")
+                Text("Updates no longer need a GitHub token, but one from an earlier version is still in your Keychain.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
-                HStack {
-                    SecureField("GitHub access token", text: $tokenInput)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Save") { saveToken(tokenInput) }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .disabled(tokenInput.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Button { useGitHubCLILogin() } label: {
-                    Label("Use my gh CLI login", systemImage: "terminal")
-                }
-                .buttonStyle(SecondaryButtonStyle())
+                Spacer()
+                Button("Remove token") { hasSavedToken = !SavedGitHubToken.delete() }
+                    .buttonStyle(SecondaryButtonStyle())
             }
-        }
-        if let tokenMessage {
-            Text(tokenMessage)
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.coral)
         }
     }
 
@@ -350,7 +346,6 @@ struct SettingsView: View {
                     Label("Check now", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .disabled(!hasToken)
             }
         }
     }
@@ -372,34 +367,6 @@ struct SettingsView: View {
             .filter { !$0.isEmpty && !$0.lowercased().hasPrefix("zip-sha256:") }
             .prefix(6)
             .joined(separator: "\n")
-    }
-
-    private func saveToken(_ token: String) {
-        tokenMessage = nil
-        guard GitHubTokenStore.save(token) else {
-            tokenMessage = "Couldn't save the token to the Keychain."
-            return
-        }
-        tokenInput = ""
-        hasToken = GitHubTokenStore.hasToken
-        Task { await model.updater.check(manual: true) }
-    }
-
-    private func useGitHubCLILogin() {
-        tokenMessage = nil
-        guard let token = GitHubTokenStore.importFromGitHubCLI() else {
-            tokenMessage = "Couldn't read a token from gh. Make sure the GitHub CLI is installed and you've run `gh auth login`."
-            return
-        }
-        saveToken(token)
-    }
-
-    private func removeToken() {
-        GitHubTokenStore.delete()
-        hasToken = false
-        tokenInput = ""
-        tokenMessage = nil
-        model.updater.reset()
     }
 
     private func settingsCard(_ title: String, symbol: String, @ViewBuilder content: () -> some View) -> some View {

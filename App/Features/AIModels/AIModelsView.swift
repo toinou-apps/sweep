@@ -211,7 +211,7 @@ private struct ModelRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Toggle("", isOn: Binding(
+            Toggle(model.name, isOn: Binding(
                 get: { ai.selection.contains(model.id) },
                 set: { _ in ai.toggle(model) }
             ))

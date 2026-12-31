@@ -3,7 +3,7 @@ import AppKit
 import CryptoKit
 import SweepCore
 
-/// The mechanics of applying an update: authenticated download of the release
+/// The mechanics of applying an update: download of the release
 /// `.zip`, SHA-256 verification, unzip, Developer ID signature check, and an
 /// in-place self-replace + relaunch.
 /// Stateless; `UpdateChecker` drives it and owns the UI state. The heavy,
@@ -32,35 +32,14 @@ enum UpdateInstaller {
         }
     }
 
-    /// Strips the `Authorization` header when GitHub redirects the asset download
-    /// to a different host (codeload / S3). Required for private-repo downloads —
-    /// the signed redirect URL rejects the header — and prevents the token from
-    /// ever being sent to the storage host. Stateless, hence safe to share.
-    private final class RedirectStripper: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-        func urlSession(_ session: URLSession,
-                        task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest,
-                        completionHandler: @escaping (URLRequest?) -> Void) {
-            var forwarded = request
-            let originalHost = task.originalRequest?.url?.host
-            if request.url?.host != originalHost {
-                forwarded.setValue(nil, forHTTPHeaderField: "Authorization")
-            }
-            completionHandler(forwarded)
-        }
-    }
-
-    /// Downloads the release zip via the GitHub asset API (works for private
-    /// repos), returning a stable temp file URL the caller is responsible for.
-    static func downloadZip(assetURL: URL, token: String) async throws -> URL {
+    /// Downloads the release zip via the GitHub asset API, returning a stable temp file URL the caller is responsible for.
+    static func downloadZip(assetURL: URL) async throws -> URL {
         var request = URLRequest(url: assetURL)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("Sweep-Updater", forHTTPHeaderField: "User-Agent")
 
-        let session = URLSession(configuration: .ephemeral, delegate: RedirectStripper(), delegateQueue: nil)
+        let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
 
         let (tempURL, response) = try await session.download(for: request)
