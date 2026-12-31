@@ -59,7 +59,9 @@ public struct LsofProbe: OpenHandleProbing {
     public static let executable = "/usr/sbin/lsof"
     public let timeout: TimeInterval
 
-    public init(timeout: TimeInterval = 20) {
+    /// Usually about a second. Files open on a network drive can each need a
+    /// round trip, and a few thousand of them take 20 seconds or more.
+    public init(timeout: TimeInterval = 60) {
         self.timeout = timeout
     }
 
