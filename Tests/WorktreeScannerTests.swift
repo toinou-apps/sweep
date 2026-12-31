@@ -69,6 +69,25 @@ final class WorktreeScannerTests: XCTestCase {
         XCTAssertTrue(orphan.state.isSelectable, "orphaned worktrees are dead dirs → reclaimable")
     }
 
+    func testRepoLinkIsReadWithoutRelyingOnGitWording() throws {
+        let wt = devRoot.appending(path: "wt")
+        let link = wt.appending(path: ".git")
+        try fm.createDirectory(at: wt, withIntermediateDirectories: true)
+        XCTAssertFalse(WorktreeScanner.repoLinkIsDead(wt), "no .git at all proves nothing")
+
+        try "gitdir: /nonexistent/repo/.git/worktrees/wt\n".write(to: link, atomically: true, encoding: .utf8)
+        XCTAssertTrue(WorktreeScanner.repoLinkIsDead(wt))
+
+        // Relative links are resolved from the worktree.
+        try "gitdir: ../repo\n".write(to: link, atomically: true, encoding: .utf8)
+        XCTAssertTrue(WorktreeScanner.repoLinkIsDead(wt))
+        try fm.createDirectory(at: devRoot.appending(path: "repo"), withIntermediateDirectories: true)
+        XCTAssertFalse(WorktreeScanner.repoLinkIsDead(wt), "the repo is there, so the worktree is not orphaned")
+
+        try "something else".write(to: link, atomically: true, encoding: .utf8)
+        XCTAssertFalse(WorktreeScanner.repoLinkIsDead(wt))
+    }
+
     func testNonWorktreeDirsAreIgnored() async throws {
         // A plain project folder with no .claude/worktrees yields nothing.
         try fm.createDirectory(at: devRoot.appending(path: "PlainProject/src"), withIntermediateDirectories: true)
