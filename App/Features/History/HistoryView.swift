@@ -90,6 +90,7 @@ private struct SessionRow: View {
             HStack(spacing: 10) {
                 Image(systemName: session.undone ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
                     .foregroundStyle(session.undone ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.mint))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(session.source.label)
@@ -117,6 +118,7 @@ private struct SessionRow: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "Hide items" : "Show items")
             }
             if expanded {
                 VStack(alignment: .leading, spacing: 3) {

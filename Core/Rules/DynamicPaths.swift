@@ -12,7 +12,6 @@ public enum DynamicPaths {
     /// regenerable. Every other `com.apple.*` container
     /// is left alone: some hold state that is expensive or impossible to rebuild.
     static let appleContainerCacheAllowlist: Set<String> = [
-        "com.apple.mediaanalysisd",
         "com.apple.photoanalysisd",
         "com.apple.wallpaper.agent",
         "com.apple.wallpaper.extension.image",
@@ -29,7 +28,6 @@ public enum DynamicPaths {
 
     /// Apple containers whose `Data/tmp` holds only download leftovers.
     static let appleContainerTmpAllowlist: Set<String> = [
-        "com.apple.mediaanalysisd",
         "com.apple.configurator.xpc.InternetService",
         "com.apple.wallpaper.extension.aerials",
         "com.apple.geod",
@@ -110,7 +108,7 @@ public enum DynamicPaths {
         "Google/Chrome", "Google/Chrome Beta", "Google/Chrome Canary", "Chromium",
         "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser-Beta", "BraveSoftware/Brave-Browser-Nightly",
         "Microsoft Edge", "Microsoft Edge Beta", "Microsoft Edge Dev", "Microsoft Edge Canary",
-        "Vivaldi", "Arc/User Data", "Arc",
+        "Vivaldi", "Arc/User Data", "Arc", "net.imput.helium",
     ]
 
     /// Per-profile subfolders that are pure caches (rebuilt silently).
@@ -181,7 +179,7 @@ public enum DynamicPaths {
     static let electronSkipList: Set<String> = [
         "cursor", "code", "code - insiders", "google", "bravesoftware", "microsoft edge",
         "microsoft edge beta", "microsoft edge dev", "microsoft edge canary",
-        "vivaldi", "arc", "chromium", "firefox",
+        "vivaldi", "arc", "chromium", "firefox", "net.imput.helium",
     ]
 
     public struct ElectronJunk: Sendable {

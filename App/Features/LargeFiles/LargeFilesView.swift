@@ -185,7 +185,7 @@ struct LargeFilesView: View {
                 List {
                     ForEach(large.files) { file in
                         HStack(spacing: 10) {
-                            Toggle("", isOn: Binding(
+                            Toggle(file.name, isOn: Binding(
                                 get: { large.selection.contains(file.id) },
                                 set: { on in
                                     if on { large.selection.insert(file.id) }

@@ -23,6 +23,8 @@ struct DashboardView: View {
 
                 heroCard
 
+                if let growth = model.storage.headline { growthCard(growth) }
+
                 if model.trashHeld.bytes > 0 || model.trashPurgeMessage != nil {
                     trashCard
                 }
@@ -54,6 +56,26 @@ struct DashboardView: View {
             .padding(24)
         }
         .onAppear { model.refreshDisk() }
+    }
+
+    private func growthCard(_ growth: FolderChange) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "chart.line.uptrend.xyaxis")
+                .font(.system(size: 22))
+                .foregroundStyle(Theme.violet)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(StorageHistoryModel.name(for: growth.path)) grew by \(growth.change.sweepBytes)")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("The biggest change \(model.storage.sinceText).")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("See what's growing") { model.section = .storageHistory }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+        .sweepCard()
     }
 
     @State private var confirmTrashPurge = false
@@ -119,6 +141,7 @@ struct DashboardView: View {
                     tint: AnyShapeStyle(Theme.pressureColor(model.disk?.usedFraction ?? 0).gradient)
                 )
                 .frame(width: 120, height: 120)
+                .accessibilityHidden(true)   // the text inside says the same
                 VStack(spacing: 0) {
                     Text("\(Int((model.disk?.usedFraction ?? 0) * 100))%")
                         .font(.system(size: 24, weight: .bold, design: .rounded))
@@ -255,6 +278,9 @@ struct MemoryBar: View {
         }
         .background(.quaternary.opacity(0.4))
         .clipShape(Capsule())
+        .accessibilityElement()
+        .accessibilityLabel("Memory used")
+        .accessibilityValue("\(Int(snapshot.usedFraction * 100)) percent")
     }
 
     @ViewBuilder

@@ -9,7 +9,9 @@ enum AppSection: String, CaseIterable, Identifiable {
     case memory
     case uninstaller
     case largeFiles
+    case duplicates
     case diskExplorer
+    case storageHistory
     case aiModels
     case devCleaner
     case optimize
@@ -25,7 +27,9 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .memory: "Memory"
         case .uninstaller: "Apps"
         case .largeFiles: "Large Files"
+        case .duplicates: "Duplicates"
         case .diskExplorer: "Disk Explorer"
+        case .storageHistory: "What's Growing"
         case .aiModels: "AI Models"
         case .devCleaner: "Dev Cleaner"
         case .optimize: "Optimize"
@@ -41,7 +45,9 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .memory: "memorychip"
         case .uninstaller: "square.grid.2x2"
         case .largeFiles: "doc.badge.clock"
+        case .duplicates: "doc.on.doc"
         case .diskExplorer: "chart.pie.fill"
+        case .storageHistory: "chart.line.uptrend.xyaxis"
         case .aiModels: "brain"
         case .devCleaner: "hammer"
         case .optimize: "wand.and.stars"
@@ -68,7 +74,9 @@ final class AppModel {
     let memory = MemoryModel()
     let uninstaller = UninstallerModel()
     let largeFiles = LargeFilesModel()
+    let duplicates = DuplicatesModel()
     let diskExplorer = DiskExplorerModel()
+    let storage = StorageHistoryModel()
     let aiModels = AIModelsModel()
     let devCleaner = DevCleanerModel()
     let optimize = OptimizeModel()
@@ -89,6 +97,8 @@ final class AppModel {
     /// `AutoTrimScheduler` isn't `@Observable`, so its own `running` flag can't
     /// drive SwiftUI directly.
     private(set) var autoTrimRunning = false
+    /// Why a due auto-trim is holding off ("your Mac is on battery"), if it is.
+    var autoTrimWaitReason: String?
 
     private var autoTrim: AutoTrimScheduler?
     private var bootstrapped = false
@@ -120,16 +130,13 @@ final class AppModel {
         broker.refreshHelperState()
         memory.startSampling()
         await refreshHistorySummary()
+        await storage.load()
 
         let scheduler = AutoTrimScheduler(model: self)
         autoTrim = scheduler
         scheduler.start()
 
-        // Quietly check for an app update in the background (only if the user has
-        // stored a token and left auto-check on). Errors stay silent here.
-        if settings.autoUpdateCheckEnabled, GitHubTokenStore.hasToken {
-            Task { await updater.check(manual: false) }
-        }
+        updater.startAutomaticChecks()
     }
 
     func refreshDisk() {

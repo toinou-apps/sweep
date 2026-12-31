@@ -52,7 +52,7 @@ final class SmartCleanModel {
     }
 
     func selectedSize(in category: CleanCategory) -> Int64 {
-        items(in: category).filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size }
+        (itemsByCategory[category] ?? []).filter { selection.contains($0.id) }.reduce(0) { $0 + $1.size }
     }
 
     // MARK: - Groups
@@ -110,12 +110,12 @@ final class SmartCleanModel {
         let running = RunningApps.snapshot()
         let engine = ScanEngine(policy: model.policy, whitelist: model.settings.whitelist,
                                 runningBundleIDs: running.bundleIDs, runningAppNames: running.names)
-        let rules = RuleCatalog.rules()
         let devFolders = model.settings.devFolders.map { URL(fileURLWithPath: $0) }
         let policy = model.policy
 
         scanTask = Task { [weak self] in
-            guard let self else { return }
+            let rules = await RuleCatalog.load()
+            guard let self, !Task.isCancelled else { return }
 
             for await event in engine.scan(rules: rules) {
                 guard !Task.isCancelled else { return }
@@ -207,7 +207,7 @@ final class SmartCleanModel {
     }
 
     func categorySelectionState(_ category: CleanCategory) -> Bool? {
-        let items = items(in: category)
+        let items = itemsByCategory[category] ?? []
         let selected = items.filter { selection.contains($0.id) }.count
         if selected == 0 { return false }
         if selected == items.count { return true }
@@ -215,7 +215,7 @@ final class SmartCleanModel {
     }
 
     func setCategory(_ category: CleanCategory, selected: Bool) {
-        for item in items(in: category) {
+        for item in itemsByCategory[category] ?? [] {
             if selected {
                 selection.insert(item.id)
             } else {
@@ -238,12 +238,11 @@ final class SmartCleanModel {
                 items: items,
                 source: .smartScan,
                 permanentDelete: model.settings.permanentDelete
-            ) { [weak self] progress in
+            ) { progress in
                 Task { @MainActor in
                     // Each progress event hops the actor on its own Task, which
                     // the runtime may reorder; only apply forward progress so
                     // the bar never jumps backwards.
-                    guard let self else { return }
                     if progress.completed >= (self.cleanProgress?.completed ?? 0) {
                         self.cleanProgress = progress
                     }

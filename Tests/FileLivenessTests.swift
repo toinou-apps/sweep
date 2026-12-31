@@ -141,7 +141,7 @@ final class FileLivenessTests: XCTestCase {
         let handle = try FileHandle(forReadingFrom: held)
         defer { try? handle.close() }
 
-        let liveness = FileLiveness(probe: LsofProbe(timeout: 20))
+        let liveness = FileLiveness(probe: LsofProbe())
         let verdicts = await liveness.verdicts(for: [held, idle])
 
         XCTAssertTrue(verdicts[held.path]?.isInUse ?? false,
@@ -150,7 +150,7 @@ final class FileLivenessTests: XCTestCase {
                        "an unopened file must not be reported in use")
     }
 
-    /// Directories are probed recursively (`+D`), which is what lets a cache
+    /// A handle on anything inside a folder counts, which is what lets a cache
     /// folder be refused because of one file open inside it.
     func testRealLsofProbeSeesAHandleInsideADirectory() async throws {
         try XCTSkipUnless(fm.isExecutableFile(atPath: LsofProbe.executable), "lsof unavailable")
@@ -160,7 +160,7 @@ final class FileLivenessTests: XCTestCase {
         let handle = try FileHandle(forReadingFrom: inner)
         defer { try? handle.close() }
 
-        let liveness = FileLiveness(probe: LsofProbe(timeout: 20))
+        let liveness = FileLiveness(probe: LsofProbe())
         let verdicts = await liveness.verdicts(for: [directory])
         XCTAssertTrue(verdicts[directory.path]?.isInUse ?? false,
                       "got \(String(describing: verdicts[directory.path]))")

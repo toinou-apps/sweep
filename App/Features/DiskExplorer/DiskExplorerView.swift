@@ -254,6 +254,7 @@ struct DiskExplorerView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9))
                             .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                     }
                     Button {
                         explorer.navigate(to: url, model: model)
@@ -331,7 +332,7 @@ struct DiskExplorerView: View {
         let fraction = explorer.maxChildSize > 0 ? Double(node.allocatedSize) / Double(explorer.maxChildSize) : 0
         return HStack(spacing: 10) {
             if node.kind.isDeletable {
-                Toggle("", isOn: Binding(
+                Toggle(node.name, isOn: Binding(
                     get: { explorer.selection.contains(node.id) },
                     set: { on in if on { explorer.selection.insert(node.id) } else { explorer.selection.remove(node.id) } }
                 ))
@@ -353,13 +354,20 @@ struct DiskExplorerView: View {
                         Image(systemName: "exclamationmark.circle")
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.amber)
+                            .accessibilityLabel("Partial size")
                             .help("Partial size: some folders inside couldn't be read (permissions or Full Disk Access), so the real total is at least this much.")
                     }
                     ByteText(bytes: node.allocatedSize, font: .system(size: 12, weight: .semibold, design: .rounded))
                         .frame(width: 74, alignment: .trailing)
                         .opacity(node.isPartial ? 0.7 : 1)
                     if node.isDirectory {
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                        // The whole row is clickable; this gives the keyboard and
+                        // VoiceOver a real button for the same thing.
+                        Button { explorer.drill(into: node, model: model) } label: {
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open \(node.name)")
                     } else {
                         Color.clear.frame(width: 10)
                     }

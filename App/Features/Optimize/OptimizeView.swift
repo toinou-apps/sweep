@@ -193,6 +193,12 @@ struct OptimizeView: View {
                                         .buttonStyle(SecondaryButtonStyle())
                                 }
                             }
+                            if let output = state?.output, state?.succeeded == true, output == DNSFlush.refusedNote {
+                                Text(output)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             if let output = state?.output, state?.succeeded != true {
                                 Text(output)
                                     .font(.system(size: 10, design: .monospaced))

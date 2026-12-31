@@ -64,7 +64,8 @@ final class DeepCleanRulesTests: XCTestCase {
         try file("Library/Containers/com.microsoft.teams2/Data/Library/Logs/teams.log", ageDays: 5)
         try file("Library/Containers/com.microsoft.teams2/Data/tmp/scratch.bin", ageDays: 10)
         try file("Library/Containers/com.microsoft.teams2/Data/Documents/real.docx", ageDays: 10)
-        try file("Library/Containers/com.apple.mediaanalysisd/Data/Library/Caches/blob", ageDays: 5)   // allow-listed Apple
+        try file("Library/Containers/com.apple.stocks/Data/Library/Caches/blob", ageDays: 5)            // allow-listed Apple
+        try file("Library/Containers/com.apple.mediaanalysisd/Data/Library/Caches/blob", ageDays: 5)   // Visual Intelligence state
         try file("Library/Containers/com.apple.Notes/Data/Library/Caches/blob", ageDays: 5)             // Apple, not allow-listed
         try file("Library/Containers/com.apple.Safari/Data/Library/Caches/blob", ageDays: 5)            // dedicated browser rule
         try file("Library/Containers/com.docker.docker/Data/Library/Caches/blob", ageDays: 5)           // deny-listed
@@ -72,7 +73,7 @@ final class DeepCleanRulesTests: XCTestCase {
         let cacheRoots = DynamicPaths.containerCacheRoots(home: home).map(rel)
         XCTAssertEqual(Set(cacheRoots), [
             "Library/Containers/com.microsoft.teams2/Data/Library/Caches",
-            "Library/Containers/com.apple.mediaanalysisd/Data/Library/Caches",
+            "Library/Containers/com.apple.stocks/Data/Library/Caches",
         ])
         XCTAssertEqual(DynamicPaths.containerLogRoots(home: home).map(rel),
                        ["Library/Containers/com.microsoft.teams2/Data/Library/Logs"])

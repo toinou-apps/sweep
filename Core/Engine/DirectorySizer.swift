@@ -10,6 +10,10 @@ public struct DirectoryStats: Sendable {
     /// A `.git` entry exists somewhere below the root: the tree holds a
     /// repository, so it is not disposable build output whatever its name.
     public var containsGitMetadata = false
+    /// A Unix domain socket exists below the root. A daemon binds its socket
+    /// once, at startup: deleting the file cuts off every client until the
+    /// daemon restarts, and no open-file check reports it reliably.
+    public var containsSocket = false
 
     public var isPartial: Bool { unreadableEntries > 0 }
 }
@@ -42,13 +46,6 @@ public enum DirectorySizer {
     public static func stats(of url: URL, ignoringHiddenEntries: Bool) -> DirectoryStats {
         let fm = FileManager()
         var stats = DirectoryStats()
-        let keys: [URLResourceKey] = [
-            .isRegularFileKey, .isSymbolicLinkKey,
-            .totalFileAllocatedSizeKey, .fileAllocatedSizeKey,
-            .contentModificationDateKey, .linkCountKey, .fileResourceIdentifierKey,
-            .isVolumeKey,
-        ]
-
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return stats }
 
@@ -68,6 +65,23 @@ public enum DirectorySizer {
             stats.newestModification = values.contentModificationDate
         }
 
+        // A symlinked root keeps the per-entry walk, which decides whether to
+        // enter it; everything else takes the bulk reader.
+        let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+        if !isLink, let bulk = BulkDirectoryWalk.stats(ofDirectory: url.path, ignoringHiddenEntries: ignoringHiddenEntries) {
+            var bulk = bulk
+            bulk.newestModification = [stats.newestModification, bulk.newestModification].compactMap { $0 }.max()
+            return bulk
+        }
+        return enumeratedStats(of: url, ignoringHiddenEntries: ignoringHiddenEntries, startingWith: stats)
+    }
+
+    /// The per-entry walk, for volumes without bulk attribute reads.
+    static func enumeratedStats(
+        of url: URL, ignoringHiddenEntries: Bool, startingWith initial: DirectoryStats = DirectoryStats()
+    ) -> DirectoryStats {
+        let fm = FileManager()
+        var stats = initial
         let errors = ErrorTally()
         guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: keys, options: [], errorHandler: { _, error in
             // An entry that vanished mid-walk was never ours to count; one we
@@ -96,6 +110,7 @@ public enum DirectorySizer {
                 enumerator.skipDescendants()
                 continue
             }
+            if values.fileResourceType == .socket { stats.containsSocket = true }
             let isRegularFile = values.isRegularFile == true
             if isRegularFile {
                 var counted = true
@@ -119,6 +134,13 @@ public enum DirectorySizer {
         stats.unreadableEntries = errors.count
         return stats
     }
+
+    private static let keys: [URLResourceKey] = [
+        .isRegularFileKey, .isSymbolicLinkKey, .fileResourceTypeKey,
+        .totalFileAllocatedSizeKey, .fileAllocatedSizeKey,
+        .contentModificationDateKey, .linkCountKey, .fileResourceIdentifierKey,
+        .isVolumeKey,
+    ]
 
     static func isVanished(_ error: Error) -> Bool {
         let ns = error as NSError

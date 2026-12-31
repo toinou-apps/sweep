@@ -52,8 +52,8 @@ final class HelperService: NSObject, SweepHelperProtocol {
         let cmd = task.commandLine
         var result = HelperService.run(cmd.path, cmd.args)
         if task == .flushDNS, result.status == 0 {
-            let hup = HelperService.run("/usr/bin/killall", ["-HUP", "mDNSResponder"])
-            result = (hup.status, result.output + "\n" + hup.output)
+            let signalled = DNSFlush.resolverCommands.contains { HelperService.run($0.path, $0.args).status == 0 }
+            result = (0, signalled ? "" : DNSFlush.refusedNote)
         }
         reply(result.status, result.output)
     }

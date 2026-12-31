@@ -114,6 +114,11 @@ struct MenuBarView: View {
         }
         .padding(14)
         .frame(width: 270)
+        .onAppear {
+            model.memory.menuIsOpen = true
+            model.refreshDisk()
+        }
+        .onDisappear { model.memory.menuIsOpen = false }
     }
 
     private func openMain(section: AppSection? = nil) {
@@ -151,7 +156,7 @@ struct MenuBarView: View {
             let running = RunningApps.snapshot()
             let engine = ScanEngine(policy: model.policy, whitelist: model.settings.whitelist,
                                     runningBundleIDs: running.bundleIDs, runningAppNames: running.names)
-            let rules = RuleCatalog.autoTrimRules(minAgeDays: model.settings.autoTrimMinAgeDays)
+            let rules = await RuleCatalog.loadAutoTrim(minAgeDays: model.settings.autoTrimMinAgeDays)
             let report = await engine.scanReport(rules: rules)
             guard !report.items.isEmpty else {
                 quickCleanResult = "Nothing old enough to clean."

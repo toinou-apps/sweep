@@ -20,6 +20,10 @@ public struct SafetyPolicy: Sendable {
     /// inside it just as surely as deleting the library itself.
     public let liveDataNodes: [String]
 
+    /// As `liveDataNodes`, for families of names (`com.apple.siri…`): every path
+    /// that starts with one of these, and everything below it.
+    public let liveDataPrefixes: [String]
+
     /// Canonical `~/Library`.
     let libraryRoot: String
 
@@ -101,6 +105,26 @@ public struct SafetyPolicy: Sendable {
             // Kitty's graphics-protocol cache: a running terminal session
             // streams images through it and breaks if it vanishes.
             "\(h)/Library/Caches/kitty",
+            // Coursier: sbt's dependency store, and the JDK that `cs setup`
+            // points JAVA_HOME at.
+            "\(h)/Library/Caches/Coursier",
+            // PDM links project environments to the packages it keeps here, and
+            // skips a project's plugins silently once they are gone.
+            "\(h)/Library/Caches/pdm/packages",
+            "\(h)/Library/Caches/pdm/plugins",
+            // Zellij's resurrectable sessions and granted plugin permissions.
+            "\(h)/Library/Caches/org.Zellij-Contributors.Zellij",
+            // What Siri and Visual Intelligence have learned or compiled. macOS
+            // does not reliably rebuild it: the features stay broken until Siri
+            // is reset or the system is updated.
+            "\(h)/Library/Caches/SiriEntityCache",
+            "\(h)/Library/Suggestions",
+            "\(h)/Library/Containers/com.apple.mediaanalysisd",
+        ].map(SafetyPolicy.canonical) + SafetyPolicy.localHistoryNodes(home: home).map(SafetyPolicy.canonical)
+
+        self.liveDataPrefixes = [
+            "\(h)/Library/Caches/com.apple.siri",
+            "\(h)/Library/Caches/com.apple.VisualIntelligence",
         ].map(SafetyPolicy.canonical)
 
         self.protectedExactNodes = [
@@ -145,6 +169,7 @@ public struct SafetyPolicy: Sendable {
         for live in liveDataNodes {
             if path == live || path.hasPrefix(live + "/") || live.hasPrefix(path + "/") { return true }
         }
+        for prefix in liveDataPrefixes where path.hasPrefix(prefix) { return true }
         return false
     }
 
@@ -163,16 +188,33 @@ public struct SafetyPolicy: Sendable {
         return isProtected(resolvedParent.appending(path: url.lastPathComponent))
     }
 
-    /// true when the URL sits under a user-provided whitelist prefix.
+    /// true when the URL sits under a user-provided whitelist entry, or holds
+    /// one: removing a folder removes the whitelisted item inside it too.
     public static func isWhitelisted(_ url: URL, whitelist: [String]) -> Bool {
         guard !whitelist.isEmpty else { return false }
         let path = canonical(url.path)
         for entry in whitelist {
             let w = canonical(entry)
             guard !w.isEmpty else { continue }
-            if path == w || path.hasPrefix(w + "/") { return true }
+            if path == w || path.hasPrefix(w + "/") || w.hasPrefix(path + "/") { return true }
         }
         return false
+    }
+
+    /// JetBrains IDEs and Android Studio keep Local History, their own undo
+    /// record of the user's edits, among the indexes in Caches. It can be the
+    /// only copy of uncommitted work, and it reads file contents stored in the
+    /// neighbouring `caches` folder.
+    static func localHistoryNodes(home: URL) -> [String] {
+        let caches = home.appending(path: "Library/Caches")
+        return ["JetBrains", "Google"].flatMap { vendor -> [String] in
+            let root = caches.appending(path: vendor)
+            let products = (try? FileManager().contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            return products
+                .filter { vendor == "JetBrains" || $0.lastPathComponent.hasPrefix("AndroidStudio") }
+                .filter { FileManager().fileExists(atPath: $0.appending(path: "LocalHistory").path) }
+                .flatMap { [$0.appending(path: "LocalHistory").path, $0.appending(path: "caches").path] }
+        }
     }
 
     /// Group containers that hold a cloud sync client's backing store.

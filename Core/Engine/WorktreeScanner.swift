@@ -185,7 +185,9 @@ public enum WorktreeScanner {
             // deleted) is a dead directory of orphaned files — reclaimable.
             // Any other git failure means we can't verify → stay locked.
             let err = (status.stderr + status.stdout).lowercased()
-            state = (err.contains("not a git repository") || err.contains("no such file"))
+            // git's wording changes between versions, so also look at the
+            // worktree's own link to its repo.
+            state = (err.contains("not a git repository") || err.contains("no such file") || repoLinkIsDead(url))
                 ? .orphaned : .unverified
         }
 
@@ -201,6 +203,19 @@ public enum WorktreeScanner {
             size: stats.size,
             lastModified: stats.newestModification
         )
+    }
+
+    /// True when the worktree's `.git` file points at a folder that is gone.
+    /// Anything unreadable or unexpected is false, so the worktree stays locked.
+    static func repoLinkIsDead(_ worktree: URL) -> Bool {
+        guard let text = try? String(contentsOf: worktree.appending(path: ".git"), encoding: .utf8),
+              text.hasPrefix("gitdir:") else { return false }
+        let target = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return false }
+        let path = target.hasPrefix("/") ? target : worktree.path + "/" + target
+        var info = stat()
+        // Only "it does not exist" counts, never "not allowed to look".
+        return lstat(path, &info) != 0 && errno == ENOENT
     }
 
     /// "<project>/<worktree>" for `<project>/.claude/worktrees/<worktree>`.

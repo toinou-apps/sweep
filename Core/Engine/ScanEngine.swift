@@ -40,9 +40,15 @@ public struct ScanEngine: Sendable {
         return !rule.skipWhileRunning.isDisjoint(with: running)
     }
 
-    public func scan(rules: [CleaningRule]) -> AsyncStream<ScanEvent> {
+    /// How many of one rule's items are sized at once. The cooperative pool
+    /// caps the total across categories at the core count.
+    static let sizingWidth = 16
+
+    /// `priority`: background work (auto-trim) passes `.utility` so it stays
+    /// out of the way of whatever the user is doing.
+    public func scan(rules: [CleaningRule], priority: TaskPriority = .userInitiated) -> AsyncStream<ScanEvent> {
         AsyncStream { continuation in
-            let task = Task.detached(priority: .userInitiated) {
+            let task = Task.detached(priority: priority) {
                 let startedAt = Date()
                 let clock = ContinuousClock.now
                 var allItems: [ScanItem] = []
@@ -53,9 +59,8 @@ public struct ScanEngine: Sendable {
                         continuation.yield(.categoryStarted(category))
                         group.addTask {
                             var items: [ScanItem] = []
-                            for rule in categoryRules {
-                                guard !Task.isCancelled else { break }
-                                for item in self.items(for: rule) {
+                            await self.forEachRule(categoryRules) { found in
+                                for item in found {
                                     items.append(item)
                                     continuation.yield(.item(item))
                                 }
@@ -83,8 +88,8 @@ public struct ScanEngine: Sendable {
     }
 
     /// Convenience for non-interactive callers (auto-trim, tests).
-    public func scanReport(rules: [CleaningRule]) async -> ScanReport {
-        for await event in scan(rules: rules) {
+    public func scanReport(rules: [CleaningRule], priority: TaskPriority = .userInitiated) async -> ScanReport {
+        for await event in scan(rules: rules, priority: priority) {
             if case .finished(let report) = event { return report }
         }
         return ScanReport(items: [], startedAt: Date(), duration: 0)
@@ -92,37 +97,81 @@ public struct ScanEngine: Sendable {
 
     // MARK: - Rule expansion
 
-    func items(for rule: CleaningRule) -> [ScanItem] {
-        let fm = FileManager()
+    /// Expands rules concurrently but hands over their items in catalog order.
+    /// Rules can overlap, and consumers keep the first one to claim a path: the
+    /// order decides its tier, so it must not depend on which rule was quickest.
+    private func forEachRule(_ rules: [CleaningRule], _ body: ([ScanItem]) -> Void) async {
+        await withTaskGroup(of: (Int, [ScanItem]).self) { group in
+            for (index, rule) in rules.enumerated() {
+                group.addTask {
+                    guard !Task.isCancelled else { return (index, []) }
+                    return (index, await self.items(for: rule))
+                }
+            }
+            var finished: [Int: [ScanItem]] = [:]
+            var next = 0
+            for await (index, items) in group {
+                finished[index] = items
+                while let ready = finished.removeValue(forKey: next) {
+                    body(ready)
+                    next += 1
+                }
+            }
+        }
+    }
+
+    func items(for rule: CleaningRule) async -> [ScanItem] {
+        if ownerToolIsRunning(rule) { return [] }
+        let candidates = candidates(for: rule)
         var results: [ScanItem] = []
-        if ownerToolIsRunning(rule) { return results }
+        // Sizing is the expensive part and independent per item.
+        await withTaskGroup(of: ScanItem?.self) { group in
+            var next = candidates.makeIterator()
+            for _ in 0 ..< Self.sizingWidth {
+                guard let candidate = next.next() else { break }
+                group.addTask { measure(candidate, rule: rule) }
+            }
+            for await item in group {
+                if let item { results.append(item) }
+                guard !Task.isCancelled, let candidate = next.next() else { continue }
+                group.addTask { measure(candidate, rule: rule) }
+            }
+        }
+        // Path breaks ties, so the order does not depend on which finished first.
+        return results.sorted { $0.size != $1.size ? $0.size > $1.size : $0.url.path < $1.url.path }
+    }
+
+    private func measure(_ url: URL, rule: CleaningRule) -> ScanItem? {
+        guard !Task.isCancelled else { return nil }
+        let stats = DirectorySizer.stats(of: url)
+        // A cancelled walk stops early: its numbers are not a measurement.
+        guard !Task.isCancelled, stats.size > 0, stats.size >= rule.minItemBytes else { return nil }
+        // A daemon is reachable through this folder (Docker's secrets engine
+        // keeps its socket in Caches). In the Trash a socket serves no one.
+        if stats.containsSocket, rule.category != .trash { return nil }
+        return makeItem(url, rule: rule, stats: stats)
+    }
+
+    /// The paths a rule covers that pass every gate short of measuring them.
+    private func candidates(for rule: CleaningRule) -> [URL] {
+        let fm = FileManager()
+        var results: [URL] = []
 
         for root in rule.paths {
             guard fm.fileExists(atPath: root.path) else { continue }
             guard !policy.isProtected(root) || rule.contentsOnly else { continue }
 
-            let candidates: [URL]
-            if rule.contentsOnly {
-                candidates = children(of: root, rule: rule, fm: fm)
-            } else {
-                candidates = [root]
-            }
-
-            for candidate in candidates {
+            for candidate in rule.contentsOnly ? children(of: root, rule: rule, fm: fm) : [root] {
                 guard !Task.isCancelled else { return results }
                 guard passesGates(candidate, rule: rule) else { continue }
                 if rule.skipRunningApps,
                    RunningAppGuard.isOwnedByRunningApp(candidate, running: runningBundleIDs, names: runningAppNames) {
                     continue
                 }
-                let stats = DirectorySizer.stats(of: candidate)
-                guard stats.size > 0, stats.size >= rule.minItemBytes else { continue }
-                if let item = makeItem(candidate, rule: rule, stats: stats) {
-                    results.append(item)
-                }
+                results.append(candidate)
             }
         }
-        return results.sorted { $0.size > $1.size }
+        return results
     }
 
     private func children(of root: URL, rule: CleaningRule, fm: FileManager) -> [URL] {

@@ -17,7 +17,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REPO="antoine-debroye/sweep"
+REPO="toinou-apps/sweep"
 
 # ---- args ---------------------------------------------------------------
 VERSION="${1:-}"
